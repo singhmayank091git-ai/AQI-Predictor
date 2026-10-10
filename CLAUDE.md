@@ -108,7 +108,7 @@ aqi-predictor/
 ### 5.1 AQI calculation (important)
 - **Do NOT invent or recall CPCB breakpoints from memory.** I will provide the official CPCB breakpoint table (a teammate is verifying it). Put it in `src/breakpoints.py` exactly as I give it. If it is missing, stop and ask me.
 - The overall AQI is the **maximum sub-index** across pollutants. The pollutant with the highest sub-index is the dominant pollutant. Follow the CPCB averaging method (which pollutants use which averaging period) as per the document I provide.
-- Indian categories: Good (0-50), Satisfactory (51-100), Moderate (101-200), Poor (201-300), Very Poor (301-400), Severe (401-500).
+- Indian categories: Good (0-50), Satisfactory (51-100), Moderate (101-200), Poor (201-300), Very Poor (301-400), Severe (401 and above). Values above 500 are displayed as "500+".
 
 ### 5.2 Units
 - The Kaggle data has CO in mg/m3. Open-Meteo gives pollutants in ug/m3. **Convert CO to mg/m3 before using it.** Check units for every pollutant before combining data. State the units in comments.
@@ -182,7 +182,7 @@ Keep text contrast readable on every background (check dark ink on the Severe co
 | Moderate | 101-200 | #FFFF00 (use dark text) |
 | Poor | 201-300 | #FFC000 |
 | Very Poor | 301-400 | #FF0000 |
-| Severe | 401-500 | #C00000 |
+| Severe | 401 and above | #C00000 |
 
 Use dark text on yellow, light text on red and dark red. Never show colour alone: always show the category name too.
 
