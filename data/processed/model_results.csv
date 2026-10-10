@@ -1,0 +1,4 @@
+Model,Full Test MAE,Full Test RMSE,Full Test R2,Full Test Cat Acc (%),2019 MAE,2019 Cat Acc (%),2020 MAE,2020 Cat Acc (%)
+Baseline (Tomorrow = Today),35.51,49.77,0.8,66.7,38.59,64.7,29.32,70.9
+Linear Regression,34.08,43.53,0.847,66.7,35.87,65.5,30.49,69.2
+Random Forest (200 trees),29.78,41.11,0.863,74.2,31.27,74.2,26.79,74.2
