@@ -7,7 +7,7 @@ both the training pipeline (Colab) and the inference application (Streamlit).
 
 import pandas as pd
 
-# The exact ordered list of feature column names used for training and prediction
+# The exact ordered list of feature column names used for training and prediction (all 12 features)
 FEATURE_COLUMNS = [
     'aqi_today',
     'aqi_lag1',
@@ -22,6 +22,40 @@ FEATURE_COLUMNS = [
     'o3',
     'month'
 ]
+
+# Core 9 features excluding SO2, CO, and O3 (which differ between Open-Meteo modelled data and CPCB sensors)
+FEATURE_COLUMNS_CORE = [
+    'aqi_today',
+    'aqi_lag1',
+    'aqi_lag2',
+    'aqi_lag3',
+    'aqi_roll7',
+    'pm25',
+    'pm10',
+    'no2',
+    'month'
+]
+
+# Weather feature columns (today's aggregated meteorological values)
+WEATHER_TODAY_COLUMNS = [
+    'temp_mean',
+    'humidity_mean',
+    'wind_mean',
+    'rain_sum',
+    'pressure_mean'
+]
+
+# Weather feature columns (tomorrow's forecast / next-day values)
+WEATHER_NEXT_COLUMNS = [
+    'temp_next',
+    'humidity_next',
+    'wind_next',
+    'rain_next',
+    'pressure_next'
+]
+
+# Combined 19 feature columns for model v3 (in exact order)
+FEATURE_COLUMNS_V3 = FEATURE_COLUMNS_CORE + WEATHER_TODAY_COLUMNS + WEATHER_NEXT_COLUMNS
 
 # Required raw columns expected in the input dataframe
 REQUIRED_RAW_COLUMNS = ['PM2.5', 'PM10', 'NO2', 'SO2', 'CO', 'O3', 'AQI']
@@ -110,3 +144,93 @@ def make_training_table(df: pd.DataFrame) -> pd.DataFrame:
     training_clean = training_df.dropna()
 
     return training_clean
+
+
+def build_features_v3(df: pd.DataFrame, weather_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Build the 19 v3 features combining the 9 core pollution/calendar features,
+    today's weather metrics, and tomorrow's weather forecast.
+
+    Parameters:
+    -----------
+    df : pd.DataFrame
+        Daily DataFrame with PM2.5, PM10, NO2, and calculated AQI,
+        indexed by sorted DatetimeIndex.
+    weather_df : pd.DataFrame
+        Daily DataFrame with WEATHER_TODAY_COLUMNS, indexed by sorted DatetimeIndex.
+        Must include tomorrow's date row so tomorrow's weather can be joined.
+
+    Returns:
+    --------
+    pd.DataFrame
+        DataFrame with the 19 FEATURE_COLUMNS_V3 columns.
+    """
+    # 1. Validation: DatetimeIndex and chronological sort
+    if not isinstance(df.index, pd.DatetimeIndex):
+        raise TypeError("Pollution DataFrame index must be a pandas DatetimeIndex.")
+    if not df.index.is_monotonic_increasing:
+        raise ValueError("Pollution DataFrame index must be sorted chronologically.")
+
+    if not isinstance(weather_df.index, pd.DatetimeIndex):
+        raise TypeError("Weather DataFrame index must be a pandas DatetimeIndex.")
+    if not weather_df.index.is_monotonic_increasing:
+        raise ValueError("Weather DataFrame index must be sorted chronologically.")
+
+    # 2. Check weather columns
+    missing_weather = [c for c in WEATHER_TODAY_COLUMNS if c not in weather_df.columns]
+    if missing_weather:
+        raise ValueError(f"Weather DataFrame is missing required columns: {missing_weather}")
+
+    # 3. Build 9 core features using existing build_features logic
+    # For flexibility in live use where SO2/CO/O3 might be omitted, fill missing with NaN
+    df_core = df.copy()
+    for col in ['SO2', 'CO', 'O3']:
+        if col not in df_core.columns:
+            df_core[col] = float('nan')
+    core_features = build_features(df_core)[FEATURE_COLUMNS_CORE]
+
+    # 4. Construct weather features (today's weather + tomorrow's weather)
+    # Tomorrow's weather is obtained by shifting weather_df by -1
+    weather_next = weather_df[WEATHER_TODAY_COLUMNS].shift(-1)
+    weather_next.columns = WEATHER_NEXT_COLUMNS
+
+    combined_weather = pd.concat([weather_df[WEATHER_TODAY_COLUMNS], weather_next], axis=1)
+
+    # 5. Join weather onto core features
+    # Left join ensures that in live use (where df ends on today and weather_df extends to tomorrow),
+    # today's row gets tomorrow's weather from weather_next without dropping today's row.
+    features_v3 = core_features.join(combined_weather, how='left')
+
+    return features_v3[FEATURE_COLUMNS_V3]
+
+
+def make_training_table_v3(df: pd.DataFrame, weather_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Build 19 v3 features and attach both target_delta (AQI change) and target_level (tomorrow AQI),
+    then drop rows with any missing values.
+
+    Parameters:
+    -----------
+    df : pd.DataFrame
+        Cleaned daily pollution DataFrame with calculated AQI.
+    weather_df : pd.DataFrame
+        Daily weather DataFrame with WEATHER_TODAY_COLUMNS.
+
+    Returns:
+    --------
+    pd.DataFrame
+        Complete training table with 19 FEATURE_COLUMNS_V3 plus 'target_level' and 'target_delta'.
+    """
+    features_v3 = build_features_v3(df, weather_df)
+    training_df = features_v3.copy()
+
+    # Target formulations:
+    # target_level: tomorrow's calculated AQI
+    training_df['target_level'] = df['AQI'].shift(-1)
+    # target_delta: daily change in calculated AQI
+    training_df['target_delta'] = df['AQI'].shift(-1) - df['AQI']
+
+    # Drop rows with missing values (e.g. initial lag/roll days, and last day with no future target)
+    training_clean = training_df.dropna()
+    return training_clean
+

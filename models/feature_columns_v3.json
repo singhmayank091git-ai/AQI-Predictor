@@ -1,0 +1,21 @@
+[
+  "aqi_today",
+  "aqi_lag1",
+  "aqi_lag2",
+  "aqi_lag3",
+  "aqi_roll7",
+  "pm25",
+  "pm10",
+  "no2",
+  "month",
+  "temp_mean",
+  "humidity_mean",
+  "wind_mean",
+  "rain_sum",
+  "pressure_mean",
+  "temp_next",
+  "humidity_next",
+  "wind_next",
+  "rain_next",
+  "pressure_next"
+]

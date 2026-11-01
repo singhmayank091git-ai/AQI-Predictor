@@ -1,0 +1,10 @@
+Slice,Model,MAE,RMSE,R2,Category_Accuracy_Pct,Bias
+Full Test Period (n=547),Baseline (Tomorrow = Today),42.64,61.65,0.72,56.7,0.59
+Full Test Period (n=547),Linear Regression (delta),37.35,50.69,0.81,61.1,9.43
+Full Test Period (n=547),Random Forest (delta),38.37,52.04,0.8,59.8,11.01
+2019 Only (n=365),Baseline (Tomorrow = Today),45.69,65.78,0.707,57.5,-0.15
+2019 Only (n=365),Linear Regression (delta),37.72,53.25,0.808,62.7,4.93
+2019 Only (n=365),Random Forest (delta),39.26,54.05,0.802,60.0,6.02
+2020 Only (n=182),Baseline (Tomorrow = Today),36.51,52.39,0.71,54.9,2.06
+2020 Only (n=182),Linear Regression (delta),36.61,45.12,0.785,57.7,18.45
+2020 Only (n=182),Random Forest (delta),36.57,47.74,0.76,59.3,21.01

@@ -85,12 +85,12 @@ def sub_index(pollutant: str, value: Optional[Union[float, int]]) -> Optional[fl
     return None
 
 
-def calculate_aqi(values: dict, verbose: bool = True) -> Optional[dict]:
+def calculate_aqi(values: dict, verbose: bool = True, min_pollutants: int = 3) -> Optional[dict]:
     """
     Calculate the overall CPCB AQI from a dictionary of pollutant concentrations.
 
     CPCB Minimum Data Requirement:
-    - At least 3 valid pollutants must be present.
+    - At least `min_pollutants` valid pollutants must be present (default: 3).
     - At least one of the pollutants must be PM2.5 or PM10.
     If these conditions are not met, returns None with an informative message.
 
@@ -101,6 +101,9 @@ def calculate_aqi(values: dict, verbose: bool = True) -> Optional[dict]:
         {'PM2.5': 150.0, 'PM10': 220.0, 'NO2': 45.0, ...}
     verbose : bool, default=True
         Whether to print warning messages if calculation cannot be performed.
+    min_pollutants : int, default=3
+        Minimum number of valid pollutants required (CPCB standard is 3;
+        can be set to 2 for historical training fallback).
 
     Returns:
     --------
@@ -125,11 +128,11 @@ def calculate_aqi(values: dict, verbose: bool = True) -> Optional[dict]:
             if idx is not None:
                 valid_sub_indices[pollutant] = idx
 
-    # CPCB Rule Check 1: At least 3 pollutants required
-    if len(valid_sub_indices) < 3:
+    # CPCB Rule Check 1: At least min_pollutants required
+    if len(valid_sub_indices) < min_pollutants:
         if verbose:
             print(
-                f"[AQI Calc Warning] Cannot calculate AQI: CPCB rule requires at least 3 pollutants, "
+                f"[AQI Calc Warning] Cannot calculate AQI: CPCB rule requires at least {min_pollutants} pollutants, "
                 f"but only {len(valid_sub_indices)} valid pollutant(s) provided "
                 f"({list(valid_sub_indices.keys())})."
             )
@@ -209,5 +212,11 @@ if __name__ == "__main__":
     # 7. Missing value handling
     assert sub_index("PM2.5", None) is None
     assert sub_index("PM2.5", float("nan")) is None
+
+    # 8. Test min_pollutants=2 option (for model training pipeline fallback)
+    res_2pol = calculate_aqi({"PM2.5": 45, "NO2": 35}, min_pollutants=2)
+    assert res_2pol is not None
+    assert res_2pol["pollutants_used"] == 2
+    assert res_2pol["aqi"] == 75
 
     print("All assertions in aqi_calc.py passed successfully!")
