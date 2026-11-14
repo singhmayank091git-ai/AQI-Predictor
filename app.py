@@ -1,0 +1,348 @@
+"""
+app.py -- Streamlit entry point for the Delhi AQI Predictor.
+
+Layout (plain Streamlit, no custom CSS -- style pass comes later):
+  Tab 1: Live Forecast
+  Tab 2: Demo Mode (placeholder)
+
+Rule: all logic lives in src/. This file only handles display.
+"""
+
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+
+from src.predict import predict_tomorrow
+from src.data_fetch import DataFetchError
+from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
+
+# ---------------------------------------------------------------------------
+# Constant: typical model error from test data.
+# Source: data/processed/model_results_v3.csv, Random Forest, full test period
+# (2019-01-01 to 2020-06-30). Used in the disclaimer note below.
+# ---------------------------------------------------------------------------
+MODEL_MAE_TYPICAL = 38  # AQI points
+
+# ---------------------------------------------------------------------------
+# Page config -- must be the first Streamlit call
+# ---------------------------------------------------------------------------
+st.set_page_config(
+    page_title="Delhi AQI Predictor",
+    page_icon="🌫️",
+    layout="centered",
+)
+
+# ---------------------------------------------------------------------------
+# Cache helpers
+# ---------------------------------------------------------------------------
+
+@st.cache_resource
+def _load_model_once():
+    """
+    Warm-up: importing predict_tomorrow triggers model load.
+    We cache the module-level model by calling predict_tomorrow once here.
+    In practice the real cache is the @st.cache_data wrapper below.
+    """
+    pass  # model is loaded lazily inside predict_tomorrow()
+
+
+@st.cache_data(ttl=3600)
+def cached_predict():
+    """
+    Wraps predict_tomorrow() with a 1-hour cache so the API is not called
+    on every page refresh.  Clear with st.cache_data.clear().
+    """
+    return predict_tomorrow()
+
+
+# ---------------------------------------------------------------------------
+# Header
+# ---------------------------------------------------------------------------
+st.title("Delhi AQI Predictor")
+st.markdown("**Tomorrow's air quality, predicted by machine learning.**")
+
+# ---------------------------------------------------------------------------
+# Tabs
+# ---------------------------------------------------------------------------
+tab_live, tab_demo = st.tabs(["Live Forecast", "Demo Mode"])
+
+# ===========================================================================
+# DEMO MODE TAB (placeholder)
+# ===========================================================================
+with tab_demo:
+    st.info("Coming next.")
+
+# ===========================================================================
+# LIVE FORECAST TAB
+# ===========================================================================
+with tab_live:
+
+    # -- Refresh button ------------------------------------------------------
+    if st.button("🔄 Refresh data"):
+        # Clear the cache so the next run fetches fresh data from the API
+        st.cache_data.clear()
+        st.rerun()
+
+    # -- Fetch data ----------------------------------------------------------
+    try:
+        data = cached_predict()
+
+    except DataFetchError as e:
+        st.error(
+            f"**Could not fetch live air quality data.**\n\n"
+            f"Reason: {e}\n\n"
+            "Check your internet connection and try refreshing."
+        )
+        st.info(
+            "The **Demo Mode** tab will work without an internet connection "
+            "— it uses historical data saved on this device."
+        )
+        st.stop()
+
+    except FileNotFoundError as e:
+        st.error(
+            f"**Model file not found.**\n\n"
+            f"Reason: {e}\n\n"
+            "Make sure `models/delhi_aqi_model_v3_full.joblib` exists. "
+            "Run `python src/train_final.py` to generate it."
+        )
+        st.info(
+            "The **Demo Mode** tab will work without an internet connection "
+            "— it uses historical data saved on this device."
+        )
+        st.stop()
+
+    except ValueError as e:
+        st.error(
+            f"**Something went wrong building the prediction.**\n\n"
+            f"Reason: {e}"
+        )
+        st.info(
+            "The **Demo Mode** tab will work without an internet connection "
+            "— it uses historical data saved on this device."
+        )
+        st.stop()
+
+    # -- Unpack result -------------------------------------------------------
+    today_aqi          = data["today_aqi"]
+    today_category     = data["today_category"]
+    predicted_aqi      = data["predicted_aqi"]
+    predicted_category = data["predicted_category"]
+    dominant           = data["dominant_pollutant"]
+    history_df         = data["history"]           # DataFrame: date, aqi, category
+    weather_tmrw       = data["weather_tomorrow"]  # dict or {}
+    is_partial         = data["is_partial_day"]
+
+    # Delta vs today (shown as the metric delta so Streamlit colours it)
+    aqi_change = predicted_aqi - today_aqi
+
+    # -- Partial-day notice --------------------------------------------------
+    if is_partial:
+        st.info("Today's value includes forecast data for the remaining hours of the day.")
+
+    # -- Three metric cards --------------------------------------------------
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.metric(
+            label="Current AQI",
+            value=today_aqi,
+            help=f"Category: {today_category}",
+        )
+        st.caption(today_category)
+
+    with col2:
+        st.metric(
+            label="Tomorrow's Predicted AQI",
+            value=predicted_aqi,
+            delta=aqi_change,
+            delta_color="inverse",   # higher AQI = worse, so show red for increase
+            help=f"Category: {predicted_category}",
+        )
+        st.caption(predicted_category)
+
+    with col3:
+        st.metric(
+            label="Dominant Pollutant",
+            value=dominant,
+            help="The pollutant with the highest sub-index today.",
+        )
+
+    # -- Model accuracy note -------------------------------------------------
+    st.caption(
+        f"Typical model error: about {MODEL_MAE_TYPICAL} AQI points "
+        "(average over 2019–2020 test data), so treat the category as a guide."
+    )
+
+    st.divider()
+
+    # -- Category colour badge -----------------------------------------------
+    # Choose text colour: dark on Good / Satisfactory / Moderate / Poor,
+    # white on Very Poor (#FF0000) and Severe (#C00000).
+    _light_text_cats = {"Very Poor", "Severe"}
+    _dark_text_cats  = {"Moderate"}   # yellow background needs dark text too
+    text_colour = "#FFFFFF" if predicted_category in _light_text_cats else "#1A1A1A"
+    bg_colour   = CATEGORY_COLORS.get(predicted_category, "#CCCCCC")
+
+    st.markdown(
+        f"""
+        <div style="
+            background-color: {bg_colour};
+            color: {text_colour};
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 1.1rem;
+            text-align: center;
+            margin-bottom: 8px;
+        ">
+            Tomorrow's category: {predicted_category}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # -- What you should do --------------------------------------------------
+    st.subheader("What you should do")
+    precaution_text = get_advice(predicted_category)
+    st.info(precaution_text)
+
+    st.divider()
+
+    # -- Weather context caption ---------------------------------------------
+    if weather_tmrw:
+        wind_speed = weather_tmrw.get("wind_mean", None)
+        rain_mm    = weather_tmrw.get("rain_sum",  None)
+        temp_c     = weather_tmrw.get("temp_mean", None)
+
+        # Build the base sentence
+        weather_parts = []
+        if temp_c is not None:
+            weather_parts.append(f"Temperature: {temp_c} °C")
+        if wind_speed is not None:
+            weather_parts.append(f"Wind: {wind_speed} km/h")
+        if rain_mm is not None:
+            weather_parts.append(f"Rain: {rain_mm} mm")
+
+        weather_line = "Tomorrow's forecast — " + " | ".join(weather_parts) if weather_parts else ""
+
+        # Add contextual notes (not stated as proven causes)
+        context_notes = []
+        if wind_speed is not None and wind_speed < 5:
+            context_notes.append(
+                "Light winds are forecast, which let pollution build up."
+            )
+        if rain_mm is not None and rain_mm > 2:
+            context_notes.append(
+                "Rain is forecast, which helps wash pollution out."
+            )
+
+        # First line: the data items separated by " | "
+        # Context sentences (if any) go on their own line so they're not
+        # glued to the measurement values.
+        if weather_line:
+            if context_notes:
+                st.caption(weather_line + "\n\n" + "  \n".join(context_notes))
+            else:
+                st.caption(weather_line)
+
+    # -- Plotly AQI chart ----------------------------------------------------
+    st.subheader("AQI over the last 7 days + tomorrow's forecast")
+
+    # Build history series (past 7 complete days + today)
+    chart_dates = []
+    chart_aqi   = []
+
+    for dt, row in history_df.iterrows():
+        chart_dates.append(dt)
+        chart_aqi.append(int(round(row["aqi"])) if pd.notna(row["aqi"]) else None)
+
+    # Add today as the last historical point
+    today_ts = pd.Timestamp(data["today_date"])
+    chart_dates.append(today_ts)
+    chart_aqi.append(today_aqi)
+
+    # Tomorrow as a separate dashed segment connected from today's value
+    tomorrow_ts = today_ts + pd.Timedelta(days=1)
+
+    fig = go.Figure()
+
+    # Historical + today line — hover shows date, AQI, category
+    history_categories = []
+    for dt in chart_dates[:-1]:      # all points except today (last in list)
+        ts = pd.Timestamp(dt)
+        if ts in history_df.index:
+            history_categories.append(history_df.loc[ts, "category"])
+        else:
+            history_categories.append("")
+    history_categories.append(today_category)   # today
+
+    fig.add_trace(go.Scatter(
+        x=chart_dates,
+        y=chart_aqi,
+        mode="lines+markers",
+        name="Observed AQI",
+        line=dict(color="#1A1A1A", width=2),
+        marker=dict(size=6),
+        customdata=history_categories,
+        hovertemplate="%{x|%d %b}<br>AQI: %{y}<br>%{customdata}<extra></extra>",
+    ))
+
+    # Dashed segment from today → tomorrow's prediction
+    fig.add_trace(go.Scatter(
+        x=[today_ts, tomorrow_ts],
+        y=[today_aqi, predicted_aqi],
+        mode="lines+markers",
+        name="Predicted (tomorrow)",
+        line=dict(color="#FF7043", width=2, dash="dash"),
+        marker=dict(size=8, symbol="diamond"),
+        customdata=[today_category, predicted_category],
+        hovertemplate="%{x|%d %b}<br>AQI: %{y}<br>%{customdata}<extra></extra>",
+    ))
+
+    # Shared font settings for axis labels, ticks and legend
+    _font = dict(color="#1A1A1A", family="sans-serif", size=13)
+
+    fig.update_layout(
+        xaxis_title="Date",
+        yaxis_title="AQI (calculated)",
+        # Transparent backgrounds so the cream page colour shows through
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=_font,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,          # above the chart
+            xanchor="left",
+            x=0,
+            font=_font,
+        ),
+        margin=dict(l=20, r=20, t=40, b=40),
+        xaxis=dict(
+            gridcolor="#E8E0D0",
+            linecolor="#1A1A1A",
+            tickformat="%d %b",   # e.g. "12 Nov"
+            tickfont=_font,
+            title_font=_font,
+        ),
+        yaxis=dict(
+            gridcolor="#E8E0D0",
+            linecolor="#1A1A1A",
+            rangemode="tozero",   # y-axis starts at 0
+            tickfont=_font,
+            title_font=_font,
+        ),
+        hoverlabel=dict(font=_font),
+    )
+
+    # theme=None prevents Streamlit from overriding the colours we just set
+    st.plotly_chart(fig, use_container_width=True, theme=None)
+
+    # -- Footer --------------------------------------------------------------
+    st.caption(
+        "General guidance only, not medical advice. "
+        "AQI is calculated with the CPCB formula from PM2.5, PM10 and NO2. "
+        "Data: CPCB (training), Open-Meteo (live, modelled)."
+    )
+

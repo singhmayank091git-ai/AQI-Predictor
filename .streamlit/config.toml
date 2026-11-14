@@ -1,0 +1,17 @@
+# Streamlit app configuration
+# Docs: https://docs.streamlit.io/develop/api-reference/configuration/config.toml
+
+[theme]
+# Light, warm-cream theme that matches the AQI Predictor design palette.
+# Full style pass (fonts, cards, animations) comes in a later step.
+base                  = "light"
+primaryColor          = "#1A1A1A"      # dark ink -- buttons, interactive elements
+backgroundColor       = "#F8EBD3"      # warm cream page background
+secondaryBackgroundColor = "#FFFFFF"   # white -- sidebar, cards, inputs
+textColor             = "#1A1A1A"      # dark ink body text
+
+[client]
+# "minimal" hides the Deploy button in the toolbar.
+# Confirmed present in Streamlit 1.64 (client.toolbarMode option exists).
+toolbarMode = "minimal"
+

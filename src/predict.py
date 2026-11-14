@@ -218,8 +218,7 @@ if __name__ == "__main__":
         print(f"\nToday : {result['today_date']}")
         if result["is_partial_day"]:
             print(
-                f"  [!] Partial day -- only {result['hours_elapsed_today']} hours "
-                "of data so far. Today's AQI is a partial-day average."
+                "Today's value includes forecast data for the remaining hours of the day."
             )
 
         print("\n-- TODAY " + "-" * 56)
