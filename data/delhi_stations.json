@@ -1,0 +1,274 @@
+{
+  "created_at": "2026-11-15T17:05:33.406360+05:30",
+  "centre_coordinates": {
+    "latitude": 28.6139,
+    "longitude": 77.209
+  },
+  "station_count": 12,
+  "stations": [
+    {
+      "id": 6358,
+      "name": "Mandir Marg, New Delhi - DPCC",
+      "latitude": 28.63643,
+      "longitude": 77.20107,
+      "distance_from_centre_km": 2.62,
+      "cluster_size": 5,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12234778,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12234777,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12234775,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 10484,
+      "name": "Sri Aurobindo Marg, Delhi - DPCC",
+      "latitude": 28.53135,
+      "longitude": 77.19016,
+      "distance_from_centre_km": 9.36,
+      "cluster_size": 4,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235312,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235311,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235309,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 10831,
+      "name": "Rohini, Delhi - DPCC",
+      "latitude": 28.73253,
+      "longitude": 77.11992,
+      "distance_from_centre_km": 15.8,
+      "cluster_size": 3,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235092,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235091,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235089,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 235,
+      "name": "Anand Vihar, New Delhi - DPCC",
+      "latitude": 28.64683,
+      "longitude": 77.31603,
+      "distance_from_centre_km": 11.07,
+      "cluster_size": 5,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235610,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235609,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235607,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 8239,
+      "name": "Okhla Phase-2, Delhi - DPCC",
+      "latitude": 28.53079,
+      "longitude": 77.27125,
+      "distance_from_centre_km": 11.06,
+      "cluster_size": 3,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235074,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235073,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235071,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 5622,
+      "name": "NSIT Dwarka, Delhi - CPCB",
+      "latitude": 28.60909,
+      "longitude": 77.03254,
+      "distance_from_centre_km": 17.23,
+      "cluster_size": 1,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12234744,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12234743,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12234741,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 6957,
+      "name": "Jawaharlal Nehru Stadium, Delhi - DPCC",
+      "latitude": 28.58028,
+      "longitude": 77.23383,
+      "distance_from_centre_km": 4.46,
+      "cluster_size": 6,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235038,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235037,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235035,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 5650,
+      "name": "IGI Airport (T3), Delhi - IMD",
+      "latitude": 28.56278,
+      "longitude": 77.11801,
+      "distance_from_centre_km": 10.55,
+      "cluster_size": 3,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12234696,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12234695,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12234693,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 5541,
+      "name": "Burari Crossing, New Delhi - IMD",
+      "latitude": 28.72565,
+      "longitude": 77.20116,
+      "distance_from_centre_km": 12.45,
+      "cluster_size": 5,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12234684,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12234683,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12234681,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 5630,
+      "name": "Shadipur, Delhi - CPCB",
+      "latitude": 28.65148,
+      "longitude": 77.14731,
+      "distance_from_centre_km": 7.33,
+      "cluster_size": 5,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12234726,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12234725,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12234723,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 6932,
+      "name": "Alipur, Delhi - DPCC",
+      "latitude": 28.81533,
+      "longitude": 77.15301,
+      "distance_from_centre_km": 23.05,
+      "cluster_size": 1,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235698,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235697,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235695,
+          "units": "ppb"
+        }
+      }
+    },
+    {
+      "id": 8472,
+      "name": "Bawana, Delhi - DPCC",
+      "latitude": 28.7762,
+      "longitude": 77.05107,
+      "distance_from_centre_km": 23.73,
+      "cluster_size": 1,
+      "sensors": {
+        "pm25": {
+          "sensor_id": 12235294,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "pm10": {
+          "sensor_id": 12235293,
+          "units": "\u00b5g/m\u00b3"
+        },
+        "no2": {
+          "sensor_id": 12235291,
+          "units": "ppb"
+        }
+      }
+    }
+  ]
+}
