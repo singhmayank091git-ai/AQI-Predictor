@@ -12,7 +12,7 @@ import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
 
-from src.predict import predict_tomorrow
+from src.predict import fetch_live_inputs, predict_tomorrow
 from src.data_fetch import DataFetchError
 from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
 
@@ -47,12 +47,12 @@ def _load_model_once():
 
 
 @st.cache_data(ttl=3600)
-def cached_predict():
+def cached_live_inputs():
     """
-    Wraps predict_tomorrow() with a 1-hour cache so the API is not called
-    on every page refresh.  Clear with st.cache_data.clear().
+    Fetch and cache live pollutant + weather inputs for 1 hour so APIs are not
+    called on every page refresh. Clear with st.cache_data.clear().
     """
-    return predict_tomorrow()
+    return fetch_live_inputs()
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +85,8 @@ with tab_live:
 
     # -- Fetch data ----------------------------------------------------------
     try:
-        data = cached_predict()
+        live_inputs = cached_live_inputs()
+        data = predict_tomorrow(live_inputs=live_inputs)
 
     except DataFetchError as e:
         st.error(
@@ -132,9 +133,23 @@ with tab_live:
     history_df         = data["history"]           # DataFrame: date, aqi, category
     weather_tmrw       = data["weather_tomorrow"]  # dict or {}
     is_partial         = data["is_partial_day"]
+    source             = data["source"]
+    station_count      = data["today_station_count"]
 
     # Delta vs today (shown as the metric delta so Streamlit colours it)
     aqi_change = predicted_aqi - today_aqi
+
+    # -- Fallback warning & data source caption ------------------------------
+    if source != "OpenAQ (CPCB stations)":
+        st.warning(
+            "Live CPCB station data is unavailable, so this forecast uses "
+            "modelled data, which may underestimate severe pollution."
+        )
+
+    if station_count is not None:
+        st.caption(f"Data source: {source}, {station_count} stations.")
+    else:
+        st.caption(f"Data source: {source}.")
 
     # -- Partial-day notice --------------------------------------------------
     if is_partial:
@@ -343,6 +358,7 @@ with tab_live:
     st.caption(
         "General guidance only, not medical advice. "
         "AQI is calculated with the CPCB formula from PM2.5, PM10 and NO2. "
-        "Data: CPCB (training), Open-Meteo (live, modelled)."
+        "Data: CPCB (training), Open-Meteo (live, modelled). "
+        "Data: OpenAQ (CPCB stations) with attribution to CPCB."
     )
 

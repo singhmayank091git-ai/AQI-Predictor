@@ -19,6 +19,7 @@ if str(ROOT_DIR) not in sys.path:
 import joblib
 
 from src.data_fetch import fetch_daily_pollutants, fetch_daily_weather, DataFetchError
+from src.data_fetch_openaq import fetch_daily_pollutants_openaq
 from src.aqi_calc import calculate_aqi
 from src.advice import get_category
 from src.features import build_features_v3, FEATURE_COLUMNS_V3
@@ -64,13 +65,48 @@ def _check_feature_columns():
         )
 
 
-def predict_tomorrow() -> dict:
+OPENAQ_SOURCE = "OpenAQ (CPCB stations)"
+OPENMETEO_FALLBACK_SOURCE = "Open-Meteo (modelled, may underestimate severe pollution)"
+
+
+def fetch_live_inputs() -> tuple:
     """
-    Fetch live data, build v3 features, and return tomorrow's AQI forecast.
+    Fetch live pollutant data (OpenAQ primary, Open-Meteo fallback) and weather forecast.
+
+    Returns
+    -------
+    tuple: (pollutant_df, pollutant_meta, weather_df, weather_meta, source)
+    """
+    try:
+        pollutant_df, pollutant_meta = fetch_daily_pollutants_openaq(past_days=7)
+        usable_days = int(
+            pollutant_df[["PM2.5", "PM10", "NO2"]].notna().all(axis=1).sum()
+        )
+        if usable_days < 5:
+            raise DataFetchError(
+                f"OpenAQ returned only {usable_days} usable days (minimum 5 required)."
+            )
+        source = OPENAQ_SOURCE
+    except DataFetchError:
+        pollutant_df, pollutant_meta = fetch_daily_pollutants(past_days=7)
+        source = OPENMETEO_FALLBACK_SOURCE
+
+    weather_df = fetch_daily_weather(past_days=7, forecast_days=2)
+    weather_meta = {
+        "source": "Open-Meteo (forecast)",
+        "total_days_fetched": len(weather_df),
+    }
+    return pollutant_df, pollutant_meta, weather_df, weather_meta, source
+
+
+def predict_tomorrow(live_inputs: tuple = None) -> dict:
+    """
+    Fetch live data (or use provided live_inputs), build v3 features, and return
+    tomorrow's AQI forecast.
 
     HOW IT WORKS (plain-English summary for the viva):
-    1. Download the last 7 days of Delhi pollutant readings and a 2-day
-       weather forecast from Open-Meteo.
+    1. Download the last 7 days of Delhi pollutant readings (OpenAQ CPCB stations
+       with Open-Meteo fallback) and a 2-day weather forecast from Open-Meteo.
     2. For each day, calculate AQI from PM2.5, PM10 and NO2 using the CPCB
        breakpoint formula -- the same formula used during training.
     3. Build the 19 model features: 5 AQI lags/stats, PM2.5/PM10/NO2, month,
@@ -93,10 +129,14 @@ def predict_tomorrow() -> dict:
         weather_tomorrow    dict         tomorrow's weather forecast values
         is_partial_day      bool         True if today's data is incomplete
         hours_elapsed_today int          hours of today's data fetched so far
+        source              str          pollution data source label
+        today_station_count int or None  OpenAQ stations used today (None for fallback)
     """
-    # Step 1 -- Fetch live pollutant and weather data
-    poll_df, meta = fetch_daily_pollutants(past_days=7)
-    weather_df = fetch_daily_weather(past_days=7, forecast_days=2)
+    # Step 1 -- Fetch live pollutant and weather data (or unpack cached inputs)
+    if live_inputs is None:
+        live_inputs = fetch_live_inputs()
+    pollutant_df, meta, weather_df, _weather_meta, source = live_inputs
+    poll_df = pollutant_df.copy()
 
     # Step 2 -- Calculate CPCB AQI per day (PM2.5, PM10, NO2 only)
     aqi_series = {}
@@ -127,14 +167,6 @@ def predict_tomorrow() -> dict:
         raise ValueError(
             f"Today ({today_date_str}) was not found in the fetched pollutant data. "
             "The API may not have returned data for today yet."
-        )
-
-    missing_dates = poll_df.index[poll_df["AQI"].isna()].tolist()
-    if missing_dates:
-        raise ValueError(
-            "Cannot build features: these days have no valid AQI "
-            "(PM2.5, PM10, or NO2 missing from Open-Meteo):\n"
-            + "\n".join(str(d.date()) for d in missing_dates)
         )
 
     # Step 4 -- Build v3 features and take today's row
@@ -190,6 +222,10 @@ def predict_tomorrow() -> dict:
     weather_today    = _weather_row(today_ts)
     weather_tomorrow = _weather_row(tomorrow_ts)
 
+    today_station_count = (
+        meta.get("n_stations_used_today") if source == OPENAQ_SOURCE else None
+    )
+
     # Step 8 -- Return
     return {
         "today_date":          today_date_str,
@@ -204,6 +240,8 @@ def predict_tomorrow() -> dict:
         "weather_tomorrow":    weather_tomorrow,
         "is_partial_day":      meta["is_partial_day"],
         "hours_elapsed_today": meta["hours_elapsed_today"],
+        "source":              source,
+        "today_station_count": today_station_count,
     }
 
 
@@ -215,7 +253,11 @@ if __name__ == "__main__":
     try:
         result = predict_tomorrow()
 
-        print(f"\nToday : {result['today_date']}")
+        print(f"\nToday  : {result['today_date']}")
+        if result["today_station_count"] is not None:
+            print(f"Source : {result['source']}, {result['today_station_count']} stations")
+        else:
+            print(f"Source : {result['source']}")
         if result["is_partial_day"]:
             print(
                 "Today's value includes forecast data for the remaining hours of the day."
