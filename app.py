@@ -20,15 +20,14 @@ def render_pollutant_breakdown(result: dict) -> None:
     if not pollutants:
         return
 
-    st.markdown("**What is driving today's AQI**")
+    render_section_header("WHAT DRIVES IT", "What is driving today's AQI")
     cols = st.columns(len(pollutants))
     for col, (name, value) in zip(cols, pollutants.items()):
         is_driver = name == result.get("dominant_pollutant")
         with col:
-            label = f"{name} (drives AQI)" if is_driver else name
-            st.metric(label, f"{value} µg/m³")
-            if name in subs:
-                st.caption(f"Sub-index: {subs[name]}")
+            label = f"{name} · drives AQI" if is_driver else name
+            sub_text = f"Sub-index: {subs[name]}" if name in subs else ""
+            render_metric_card(label, f"{value} µg/m³", subtitle=sub_text)
     st.caption(
         "The pollutant with the highest sub-index sets the overall AQI. "
         "PM2.5 and PM10 are fine and coarse dust particles. NO2 comes mainly from vehicles."
@@ -101,6 +100,12 @@ def answer_question(question: str, data: dict) -> str:
 from src.predict import fetch_live_inputs, predict_tomorrow
 from src.data_fetch import DataFetchError
 from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
+from src.ui_styles import (
+    inject_styles,
+    render_editorial_card,
+    render_metric_card,
+    render_section_header,
+)
 
 # ---------------------------------------------------------------------------
 # Constant: typical model error from test data.
@@ -117,6 +122,7 @@ st.set_page_config(
     page_icon="🌫️",
     layout="centered",
 )
+inject_styles()
 
 # ---------------------------------------------------------------------------
 # Cache helpers
@@ -144,8 +150,19 @@ def cached_live_inputs():
 # ---------------------------------------------------------------------------
 # Header
 # ---------------------------------------------------------------------------
-st.title("Delhi AQI Predictor")
-st.markdown("**Tomorrow's air quality, predicted by machine learning.**")
+st.markdown(
+    """
+    <div class="editorial-topbar">
+        <span class="editorial-brand">Delhi Air Watch</span>
+        <span class="editorial-status-pill">CPCB Scale · Live</span>
+    </div>
+    <div class="editorial-hero">
+        <h1>Delhi AQI Predictor</h1>
+        <p class="editorial-subtitle">Tomorrow's air quality, predicted by machine learning.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 # ---------------------------------------------------------------------------
 # Tabs
@@ -164,7 +181,7 @@ with tab_demo:
 with tab_live:
 
     # -- Refresh button ------------------------------------------------------
-    if st.button("🔄 Refresh data"):
+    if st.button("Refresh data"):
         # Clear the cache so the next run fetches fresh data from the API
         st.cache_data.clear()
         st.rerun()
@@ -242,38 +259,33 @@ with tab_live:
         st.info("Today's value includes forecast data for the remaining hours of the day.")
 
     # -- Three metric cards --------------------------------------------------
+    render_section_header("FORECAST", "Today and tomorrow")
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        st.metric(
-            label="Current AQI",
-            value=today_aqi,
-            help=f"Category: {today_category}",
-        )
-        st.caption(today_category)
+        render_metric_card("Current AQI", str(today_aqi), subtitle=today_category)
 
     with col2:
-        st.metric(
-            label="Tomorrow's Predicted AQI",
-            value=predicted_aqi,
-            delta=aqi_change,
-            delta_color="inverse",   # higher AQI = worse, so show red for increase
-            help=f"Category: {predicted_category}",
+        delta_sign = "+" if aqi_change >= 0 else ""
+        render_metric_card(
+            "Tomorrow's Predicted AQI",
+            str(predicted_aqi),
+            subtitle=predicted_category,
+            badge=f"{delta_sign}{aqi_change} vs today",
         )
-        st.caption(predicted_category)
 
     with col3:
-        st.metric(
-            label="Dominant Pollutant",
-            value=dominant,
-            help="The pollutant with the highest sub-index today.",
+        render_metric_card(
+            "Dominant Pollutant",
+            str(dominant),
+            subtitle="Highest sub-index today",
         )
-        # -- Pollutant breakdown -------------------------------------------------
+
+    # -- Pollutant breakdown -------------------------------------------------
     render_pollutant_breakdown(data)
 
-
     # -- Built-in advisor ----------------------------------------------------
-    st.subheader("Ask the advisor")
+    render_section_header("ASK", "Ask the advisor")
     questions = [
         "Is the air safe to breathe right now?",
         "Can I go for a run or exercise tomorrow?",
@@ -282,21 +294,22 @@ with tab_live:
         "What is driving the pollution?",
         "Who is most at risk?",
     ]
-    chosen = st.radio("Choose a question", questions, index=None, key="advisor_q")
+    chosen = st.pills(
+        "Choose a question",
+        questions,
+        selection_mode="single",
+        key="advisor_q",
+        label_visibility="collapsed",
+    )
     if chosen:
-        st.info(answer_question(chosen, data))
+        render_editorial_card("Advisor", answer_question(chosen, data))
     st.caption("Answers use today's live data and general guidance. They are not medical advice.")
-
-
-
 
     # -- Model accuracy note -------------------------------------------------
     st.caption(
         f"Typical model error: about {MODEL_MAE_TYPICAL} AQI points "
         "(average over 2019–2020 test data), so treat the category as a guide."
     )
-
-    st.divider()
 
     # -- Category colour badge -----------------------------------------------
     # Choose text colour: dark on Good / Satisfactory / Moderate / Poor,
@@ -308,28 +321,19 @@ with tab_live:
 
     st.markdown(
         f"""
-        <div style="
-            background-color: {bg_colour};
-            color: {text_colour};
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 1.1rem;
-            text-align: center;
-            margin-bottom: 8px;
-        ">
-            Tomorrow's category: {predicted_category}
+        <div class="category-badge-wrap">
+            <span class="category-badge-pill" style="background-color: {bg_colour}; color: {text_colour};">
+                Tomorrow's category: {predicted_category}
+            </span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     # -- What you should do --------------------------------------------------
-    st.subheader("What you should do")
+    render_section_header("WHAT TO DO", "What you should do")
     precaution_text = get_advice(predicted_category)
-    st.info(precaution_text)
-
-    st.divider()
+    render_editorial_card("Precautions", precaution_text)
 
     # -- Weather context caption ---------------------------------------------
     if weather_tmrw:
@@ -369,7 +373,7 @@ with tab_live:
                 st.caption(weather_line)
 
     # -- Plotly AQI chart ----------------------------------------------------
-    st.subheader("AQI over the last 7 days + tomorrow's forecast")
+    render_section_header("TREND", "AQI over the last 7 days + tomorrow's forecast")
 
     # Build history series (past 7 complete days + today)
     chart_dates = []
@@ -423,7 +427,7 @@ with tab_live:
     ))
 
     # Shared font settings for axis labels, ticks and legend
-    _font = dict(color="#1A1A1A", family="sans-serif", size=13)
+    _font = dict(color="#1A1A1A", family="DM Sans, sans-serif", size=13)
 
     fig.update_layout(
         xaxis_title="Date",
@@ -462,10 +466,15 @@ with tab_live:
     st.plotly_chart(fig, use_container_width=True, theme=None)
 
     # -- Footer --------------------------------------------------------------
-    st.caption(
-        "General guidance only, not medical advice. "
-        "AQI is calculated with the CPCB formula from PM2.5, PM10 and NO2. "
-        "Data: CPCB (training), Open-Meteo (live, modelled). "
-        "Data: OpenAQ (CPCB stations) with attribution to CPCB."
+    st.markdown(
+        """
+        <div class="editorial-footer">
+            General guidance only, not medical advice.
+            AQI is calculated with the CPCB formula from PM2.5, PM10 and NO2.
+            Data: CPCB (training), Open-Meteo (live, modelled).
+            Data: OpenAQ (CPCB stations) with attribution to CPCB.
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
