@@ -29,8 +29,7 @@ def render_pollutant_breakdown(result: dict) -> None:
             sub_text = f"Sub-index: {subs[name]}" if name in subs else ""
             render_metric_card(label, f"{value} µg/m³", subtitle=sub_text)
     st.caption(
-        "The pollutant with the highest sub-index sets the overall AQI. "
-        "PM2.5 and PM10 are fine and coarse dust particles. NO2 comes mainly from vehicles."
+        "PM2.5 is the main driver. PM10 and NO2 are indicative and still under verification."
     )
 
 
@@ -255,6 +254,17 @@ with tab_live:
         st.caption(f"Data source: {source}, {station_count} stations.")
     else:
         st.caption(f"Data source: {source}.")
+
+    data_latest_time_ist = data.get("data_latest_time_ist")
+    data_age_hours = data.get("data_age_hours")
+    if data_latest_time_ist and data_age_hours is not None:
+        hhmm = data_latest_time_ist.split()[1][:5] if len(data_latest_time_ist.split()) >= 2 else data_latest_time_ist
+        st.caption(f"Data up to {hhmm} IST ({data_age_hours} h ago)")
+        if data_age_hours > 3:
+            st.warning(
+                f"The pollution data is about {data_age_hours} hours old. "
+                "Treat today's values as delayed, not live."
+            )
 
     # -- Partial-day notice --------------------------------------------------
     if is_partial:

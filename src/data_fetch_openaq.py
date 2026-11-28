@@ -46,6 +46,9 @@ BASE_URL = "https://api.openaq.org/v3"
 KOLKATA_TZ = ZoneInfo("Asia/Kolkata")
 REQUEST_TIMEOUT_S = 15.0
 
+# A station-pollutant series whose latest reading is older than this is not used for "today"
+MAX_STALE_HOURS = 12.0
+
 # Path to the 12 representative Delhi stations discovered in Step D2
 STATIONS_FILE = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "data", "delhi_stations.json")
@@ -163,7 +166,7 @@ def _fetch_sensor_hours(
                     time.sleep(retry_wait)
                     continue
                 else:
-                    error_reason = f"HTTP 429 (Rate Limit after retry)"
+                    error_reason = "HTTP 429 (Rate Limit after retry)"
                     break
 
             if resp.status_code >= 500:
@@ -255,12 +258,42 @@ def _fetch_sensor_hours(
 
 
 # ---------------------------------------------------------------------------
+# 3. Per-series "today" window helper
+# ---------------------------------------------------------------------------
+def _today_window_for_series(
+    readings: List[Tuple[datetime, float]], now_kolkata: datetime
+) -> Tuple[Optional[datetime], Optional[datetime], Optional[float], bool]:
+    """
+    For one station-pollutant series, return its own last-24-hour window.
+
+    The window ends at the series' OWN latest reading, so a lagging station is
+    not dropped just because another station reported more recently.
+
+    Returns:
+      (window_start, window_end, age_hours, is_fresh)
+      is_fresh is False if the series is empty or its latest reading is older
+      than MAX_STALE_HOURS.
+    """
+    if not readings:
+        return None, None, None, False
+    series_end = max(dt_val for dt_val, _ in readings)
+    age_hours = (now_kolkata - series_end).total_seconds() / 3600.0
+    series_start = series_end - timedelta(hours=24)
+    is_fresh = age_hours <= MAX_STALE_HOURS
+    return series_start, series_end, age_hours, is_fresh
+
+
+# ---------------------------------------------------------------------------
 # 4. Main Function: fetch_daily_pollutants_openaq
 # ---------------------------------------------------------------------------
 def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dict]:
     """
     Fetch recent pollutant concentrations for Delhi from OpenAQ v3 CPCB stations
     and aggregate hourly records into daily averages.
+
+    Today's value uses, for each station and pollutant, that series' own last
+    24 hours (ending at its own latest reading). Series whose latest reading is
+    more than MAX_STALE_HOURS old are left out of today.
 
     Parameters:
     -----------
@@ -273,7 +306,7 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
     Tuple[pd.DataFrame, dict]:
         - pd.DataFrame: Daily pollutant averages with DatetimeIndex named 'Date'
           and columns: ['PM2.5', 'PM10', 'NO2'] (all in ug/m3).
-        - dict: Comprehensive metadata (source, station counts, window_end, etc.).
+        - dict: Comprehensive metadata (source, station counts, etc.).
     """
     start_time = time.time()
     api_key = load_api_key()
@@ -379,20 +412,13 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
                     "reason": str(exc),
                 })
 
-    # Determine latest available hour across all observations to anchor the rolling window
-    latest_dt = None
-    for readings in raw_readings.values():
-        for dt_val, _ in readings:
-            if latest_dt is None or dt_val > latest_dt:
-                latest_dt = dt_val
-
-    if latest_dt is None:
-        window_end = now_kolkata
+    # Reference time only (shown in metadata). It no longer decides which
+    # stations count toward today; each series uses its own window.
+    latest_per_series = [max(dt for dt, _ in rd) for rd in raw_readings.values() if rd]
+    if latest_per_series:
+        window_end = sorted(latest_per_series)[len(latest_per_series) // 2]
     else:
-        window_end = latest_dt
-
-    # The 24-hour rolling window for today
-    today_window_start = window_end - timedelta(hours=24)
+        window_end = now_kolkata
 
     # List of days to report: past_days complete past days + today
     past_date_list = [today_date - timedelta(days=i) for i in range(past_days, 0, -1)]
@@ -404,35 +430,51 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
         d: {"PM2.5": {}, "PM10": {}, "NO2": {}} for d in all_dates
     }
 
+    # Per-series today window info, kept for the display and freshness sections
+    series_window_info: Dict[Tuple[int, str], Dict[str, object]] = {}
+
     for (st_id, p_name), readings in raw_readings.items():
         if not readings:
             continue
 
-        # 1. Complete past calendar days
+        # 1. Complete past calendar days (needs >= 18 hourly values)
         day_buckets: Dict[object, List[float]] = {d: [] for d in past_date_list}
-        today_window_vals: List[float] = []
-
         for dt_val, val in readings:
-            # Check complete calendar day
             d = dt_val.date()
             if d in day_buckets:
                 day_buckets[d].append(val)
 
-            # Check rolling 24-hour window for today
-            if today_window_start < dt_val <= window_end:
-                today_window_vals.append(val)
-
-        # Apply completeness rule for past days (needs >= 18 hourly values)
         for d, vals in day_buckets.items():
             if len(vals) >= 18:
                 station_daily[d][p_name][st_id] = float(np.mean(vals))
 
-        # Apply completeness rule for today's rolling window (needs >= 18 hourly values)
-        if len(today_window_vals) >= 18:
-            station_daily[today_date][p_name][st_id] = float(np.mean(today_window_vals))
+        # 2. Today: this series' own last 24 hours, ending at its own latest reading.
+        s_start, s_end, s_age, s_fresh = _today_window_for_series(readings, now_kolkata)
+        today_vals: List[float] = []
+        today_hours = 0
+        if s_start is not None:
+            today_vals = [v for dt_val, v in readings if s_start < dt_val <= s_end]
+            today_hours = len(today_vals)
 
-    # 5. Compute cluster-size-weighted city average per day per pollutant
-    # Minimum required: at least 6 stations for that day, otherwise NaN.
+        series_window_info[(st_id, p_name)] = {
+            "window_start": s_start,
+            "window_end": s_end,
+            "age_hours": s_age,
+            "is_fresh": s_fresh,
+            "hours": today_hours,
+        }
+
+        if s_fresh and today_hours >= 18:
+            station_daily[today_date][p_name][st_id] = float(np.mean(today_vals))
+
+    # 5. Compute cluster-size-weighted city average per day per pollutant.
+    # OUTLIER RULE (fixed in advance, not tuned to results):
+    #   For PM10 and NO2, a station's daily mean is excluded from the city mean
+    #   if it is more than 3x the median of all stations' means that day.
+    #   Requires at least 3 stations to apply. Minimum 6 stations after exclusion.
+    OUTLIER_MEDIAN_FACTOR = 3.0
+    station_names = {s["id"]: s.get("name", f"Station {s['id']}") for s in stations}
+    excluded_stations = []
     daily_city_rows = []
     n_stations_per_day = {}
 
@@ -441,7 +483,24 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
         stations_for_day = set()
 
         for p_name in ["PM2.5", "PM10", "NO2"]:
-            st_means = station_daily[d][p_name]
+            st_means = dict(station_daily[d][p_name])
+
+            if p_name in ("PM10", "NO2") and len(st_means) >= 3:
+                median_val = float(np.median(list(st_means.values())))
+                if median_val > 0:
+                    for s_id, val in list(st_means.items()):
+                        if val > OUTLIER_MEDIAN_FACTOR * median_val:
+                            del st_means[s_id]
+                            excluded_stations.append({
+                                "date": str(d),
+                                "station_id": s_id,
+                                "station_name": station_names.get(s_id, str(s_id)),
+                                "pollutant": p_name,
+                                "value": round(val, 1),
+                                "median_of_stations": round(median_val, 1),
+                                "reason": f"more than {OUTLIER_MEDIAN_FACTOR:.0f}x the station median",
+                            })
+
             stations_for_day.update(st_means.keys())
 
             if len(st_means) >= 6:
@@ -470,16 +529,14 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
     elapsed_s = round(time.time() - start_time, 2)
     today_stations_used = n_stations_per_day.get(str(today_date), 0)
 
-    # Detailed contribution status for today's 24h rolling window per station
+    # Detailed contribution status for today, per station (own 24-hour windows)
     today_station_details = []
     for st in stations:
         st_id = st["id"]
         st_name = st.get("name", f"Station {st_id}")
-        pm25_h = len([v for dt_val, v in raw_readings.get((st_id, "PM2.5"), []) if today_window_start < dt_val <= window_end])
-        pm10_h = len([v for dt_val, v in raw_readings.get((st_id, "PM10"), []) if today_window_start < dt_val <= window_end])
-        no2_h  = len([v for dt_val, v in raw_readings.get((st_id, "NO2"), []) if today_window_start < dt_val <= window_end])
-
-        has_data = (pm25_h > 0 or pm10_h > 0 or no2_h > 0)
+        hours = {p: series_window_info.get((st_id, p), {}).get("hours", 0)
+                 for p in ["PM2.5", "PM10", "NO2"]}
+        has_data = any(h > 0 for h in hours.values())
         st_means_today = [p for p in ["PM2.5", "PM10", "NO2"] if st_id in station_daily[today_date][p]]
         contributed = len(st_means_today) > 0
 
@@ -488,15 +545,55 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
             "name": st_name,
             "has_data": has_data,
             "contributed": contributed,
-            "pm25_hours": pm25_h,
-            "pm10_hours": pm10_h,
-            "no2_hours": no2_h,
+            "pm25_hours": hours["PM2.5"],
+            "pm10_hours": hours["PM10"],
+            "no2_hours": hours["NO2"],
             "pollutants_qualified": st_means_today,
         })
+
+    # Freshness metadata: per station, using each series' own latest reading
+    station_latest_times = {}
+    all_used_timestamps = []
+    station_ages_hours = []
+
+    for st in stations:
+        st_id = st["id"]
+        per_pollutant_ts = {}
+        station_ts_candidates = []
+        for p_name in ["PM2.5", "PM10", "NO2"]:
+            info = series_window_info.get((st_id, p_name))
+            if info and info["window_end"] is not None:
+                per_pollutant_ts[p_name] = info["window_end"].strftime("%Y-%m-%d %H:%M IST")
+                if st_id in station_daily[today_date][p_name]:
+                    all_used_timestamps.append(info["window_end"])
+                    station_ts_candidates.append(info["window_end"])
+            else:
+                per_pollutant_ts[p_name] = None
+
+        station_latest_times[st_id] = per_pollutant_ts
+        if station_ts_candidates:
+            st_latest_dt = max(station_ts_candidates)
+            station_ages_hours.append((now_kolkata - st_latest_dt).total_seconds() / 3600.0)
+
+    if all_used_timestamps:
+        latest_data_dt = max(all_used_timestamps)
+        latest_data_time_ist = latest_data_dt.strftime("%Y-%m-%d %H:%M IST")
+        data_age_hours = round((now_kolkata - latest_data_dt).total_seconds() / 3600.0, 1)
+    else:
+        latest_data_time_ist = None
+        data_age_hours = None
+
+    station_age_median_hours = (
+        round(float(np.median(station_ages_hours)), 1) if station_ages_hours else None
+    )
 
     metadata = {
         "today_date": str(today_date),
         "window_end": window_end.strftime("%Y-%m-%d %H:%M:%S"),
+        "latest_data_time_ist": latest_data_time_ist,
+        "data_age_hours": data_age_hours,
+        "station_latest_times": station_latest_times,
+        "station_age_median_hours": station_age_median_hours,
         "source": "OpenAQ (CPCB stations)",
         "n_stations_total": len(stations),
         "n_stations_used_today": int(today_stations_used),
@@ -504,6 +601,7 @@ def fetch_daily_pollutants_openaq(past_days: int = 7) -> Tuple[pd.DataFrame, dic
         "today_station_details": today_station_details,
         "skipped_sensors": skipped_sensors,
         "dropped_outliers": total_dropped_outliers,
+        "excluded_stations": excluded_stations,
         "requests_made": req_counter["count"],
         "seconds_elapsed": elapsed_s,
         "is_partial_day": False,
@@ -548,20 +646,20 @@ def main():
         print(f"{d_str:<12}  {pm25}  {pm10}  {no2}  {n_st:>9}")
     print("-" * 80)
 
-    # Station contributions for today's rolling window (last 24 hours)
-    print("\nToday's (Last 24h Rolling Window) Station Data Contribution:")
+    # Station contributions for today (own 24-hour window per station)
+    print("\nToday's (Last 24h, per-station window) Station Data Contribution:")
     print("-" * 85)
     for s in meta.get("today_station_details", []):
         data_flag = "YES" if s["has_data"] else "NO"
-        contrib_flag = "CONTRIBUTED (>=18h)" if s["contributed"] else "EXCLUDED (<18h)"
+        contrib_flag = "CONTRIBUTED (>=18h)" if s["contributed"] else "EXCLUDED (<18h/stale)"
         if not s["has_data"]:
             contrib_flag = "NO DATA"
         print(
-            f"  * {s['name'][:35]:<35} (ID {s['id']:>6}): Data: {data_flag:<3} -> {contrib_flag:<20} "
+            f"  * {s['name'][:35]:<35} (ID {s['id']:>6}): Data: {data_flag:<3} -> {contrib_flag:<22} "
             f"[PM2.5: {s['pm25_hours']:>2}h, PM10: {s['pm10_hours']:>2}h, NO2: {s['no2_hours']:>2}h]"
         )
     print("-" * 85)
-    print(f"Total stations contributing to today's rolling-day value: {meta['n_stations_used_today']} of {meta['n_stations_total']}.")
+    print(f"Total stations contributing to today's value: {meta['n_stations_used_today']} of {meta['n_stations_total']}.")
 
     # AQI Calculation per day using CPCB breakpoints
     try:
@@ -600,7 +698,12 @@ def main():
     print(f"  Total Stations:       {meta['n_stations_total']}")
     print(f"  Used Today:           {meta['n_stations_used_today']}")
     print(f"  Window End (Latest):  {meta['window_end']}")
+    print(f"  Latest Data (IST):    {meta['latest_data_time_ist']}")
+    print(f"  Data Age (hours):     {meta['data_age_hours']}")
+    print(f"  Median Station Age:   {meta['station_age_median_hours']}h")
     print(f"  Dropped Outliers:     {meta['dropped_outliers']}")
+    for ex in meta.get("excluded_stations", []):
+        print(f"  Excluded: {ex['date']} {ex['pollutant']} {ex['station_name']} = {ex['value']} (median {ex['median_of_stations']})")
     print(f"  API Requests Made:    {meta['requests_made']}")
     print(f"  Time Elapsed:         {meta['seconds_elapsed']}s")
     print(f"  Skipped Sensors:      {len(meta['skipped_sensors'])}")

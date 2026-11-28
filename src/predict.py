@@ -250,10 +250,14 @@ def predict_tomorrow(live_inputs: tuple = None) -> dict:
         "weather_tomorrow":    weather_tomorrow,
         "is_partial_day":      meta["is_partial_day"],
         "hours_elapsed_today": meta["hours_elapsed_today"],
-        "source":              source,
-        "today_station_count": today_station_count,
-                "today_pollutants":    today_pollutants,
-        "today_sub_indices":   today_sub_indices,
+        "source":                   source,
+        "today_station_count":      today_station_count,
+        "today_pollutants":         today_pollutants,
+        "today_sub_indices":        today_sub_indices,
+        "data_latest_time_ist":     meta.get("latest_data_time_ist"),
+        "data_age_hours":           meta.get("data_age_hours"),
+        "station_latest_times":     meta.get("station_latest_times"),
+        "station_age_median_hours": meta.get("station_age_median_hours"),
     }
 
 
@@ -270,6 +274,11 @@ if __name__ == "__main__":
             print(f"Source : {result['source']}, {result['today_station_count']} stations")
         else:
             print(f"Source : {result['source']}")
+        if result.get("data_latest_time_ist") and result.get("data_age_hours") is not None:
+            print(
+                f"Freshness : Data up to {result['data_latest_time_ist']} "
+                f"({result['data_age_hours']} h ago; median station age {result['station_age_median_hours']} h)"
+            )
         if result["is_partial_day"]:
             print(
                 "Today's value includes forecast data for the remaining hours of the day."
