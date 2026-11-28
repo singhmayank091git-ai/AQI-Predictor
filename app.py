@@ -36,6 +36,68 @@ def render_pollutant_breakdown(result: dict) -> None:
 
 
 
+def answer_question(question: str, data: dict) -> str:
+    """Return a fixed answer built from today's and tomorrow's live numbers."""
+    today = data["today_aqi"]
+    tmrw = data["predicted_aqi"]
+    tmrw_cat = data["predicted_category"]
+    driver = data["dominant_pollutant"]
+    tmrw_cat_advice = get_advice(tmrw_cat)
+
+    if question == "Is the air safe to breathe right now?":
+        return (
+            f"Today's AQI is {today} ({data['today_category']}). "
+            f"{get_advice(data['today_category'])} "
+            "If you have chest pain or trouble breathing, get medical help immediately."
+        )
+    if question == "Can I go for a run or exercise tomorrow?":
+        if tmrw >= 301:
+            return (
+                f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). Avoid outdoor exercise. "
+                "Exercise indoors instead."
+            )
+        if tmrw >= 201:
+            return (
+                f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). Keep outdoor exercise "
+                "light and short, or move it indoors."
+            )
+        return f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). Outdoor exercise is generally fine."
+    if question == "Should I wear a mask tomorrow?":
+        if tmrw >= 301:
+            return (
+                f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). Wear an N95 mask if you must go outside."
+            )
+        if tmrw >= 201:
+            return (
+                f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). A mask is advisable outdoors, "
+                "especially for sensitive people."
+            )
+        return f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). A mask is not needed for most people."
+    if question == "Should my child go to school tomorrow?":
+        if tmrw >= 301:
+            return (
+                f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). Children should stay mostly indoors. "
+                "Please speak to your school about outdoor activities and check with your doctor "
+                "if your child has asthma or other conditions."
+            )
+        return (
+            f"Tomorrow is forecast at {tmrw} ({tmrw_cat}). {tmrw_cat_advice} "
+            "Check with your school about outdoor activities."
+        )
+    if question == "What is driving the pollution?":
+        return (
+            f"{driver} is the pollutant with the highest sub-index today. "
+            "The highest sub-index sets the overall AQI."
+        )
+    if question == "Who is most at risk?":
+        return (
+            "Children, older adults, pregnant women, outdoor workers, and people with asthma "
+            "or heart or lung disease are most at risk. This is general information, not medical advice."
+        )
+    return "Please choose a question from the list."
+
+
+
 from src.predict import fetch_live_inputs, predict_tomorrow
 from src.data_fetch import DataFetchError
 from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
@@ -208,6 +270,25 @@ with tab_live:
         )
         # -- Pollutant breakdown -------------------------------------------------
     render_pollutant_breakdown(data)
+
+
+    # -- Built-in advisor ----------------------------------------------------
+    st.subheader("Ask the advisor")
+    questions = [
+        "Is the air safe to breathe right now?",
+        "Can I go for a run or exercise tomorrow?",
+        "Should I wear a mask tomorrow?",
+        "Should my child go to school tomorrow?",
+        "What is driving the pollution?",
+        "Who is most at risk?",
+    ]
+    chosen = st.radio("Choose a question", questions, index=None, key="advisor_q")
+    if chosen:
+        st.info(answer_question(chosen, data))
+    st.caption("Answers use today's live data and general guidance. They are not medical advice.")
+
+
+
 
     # -- Model accuracy note -------------------------------------------------
     st.caption(
