@@ -97,6 +97,7 @@ def answer_question(question: str, data: dict) -> str:
 
 
 from src.predict import fetch_live_inputs, predict_tomorrow
+from src.demo_mode import load_demo_data, demo_predict, demo_series, nearest_date, TYPICAL_ERROR
 from src.data_fetch import DataFetchError
 from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
 from src.ui_styles import (
@@ -173,9 +174,91 @@ tab_live, tab_demo = st.tabs(["Live Forecast", "Demo Mode"])
 # ===========================================================================
 # DEMO MODE TAB (placeholder)
 # ===========================================================================
-with tab_demo:
-    st.info("Coming next.")
+@st.cache_resource
+def cached_demo_data():
+    """Load the saved 2019-2020 test rows and the 2015-2018 model once."""
+    return load_demo_data()
 
+
+with tab_demo:
+    st.markdown(
+        "Demo Mode uses saved data from 2019 to mid-2020, which the model did not "
+        "see during training. It works without internet."
+    )
+
+    try:
+        demo_df, demo_model = cached_demo_data()
+    except (FileNotFoundError, ValueError) as e:
+        st.error(f"Demo Mode data could not be loaded: {e}")
+        demo_df = None
+
+    if demo_df is not None:
+        d_min = demo_df.index.min().date()
+        d_max = demo_df.index.max().date()
+        chosen_date = st.date_input(
+            "Choose a date",
+            value=pd.Timestamp("2019-06-15").date(),
+            min_value=d_min,
+            max_value=d_max,
+        )
+        day = nearest_date(demo_df, chosen_date)
+        if pd.Timestamp(chosen_date) != day:
+            st.info(f"No data for {chosen_date}. Showing the nearest date, {day.date()}.")
+
+        res = demo_predict(demo_df.loc[day], demo_model)
+
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            render_metric_card(
+                "AQI on that day",
+                str(res["aqi_on_day"]),
+                subtitle=get_category(res["aqi_on_day"]),
+            )
+        with c2:
+            render_metric_card(
+                "Predicted for next day",
+                str(res["predicted"]),
+                subtitle=res["predicted_category"],
+            )
+        with c3:
+            render_metric_card(
+                "Actual next day",
+                str(res["actual"]),
+                subtitle=res["actual_category"],
+            )
+
+        st.caption(
+            f"Off by {res['abs_error']} AQI points (typical error about {TYPICAL_ERROR})."
+        )
+
+        series = demo_series(demo_df, demo_model, day, days=14)
+        fig_demo = go.Figure()
+        fig_demo.add_trace(go.Scatter(
+            x=series.index, y=series["actual"], mode="lines+markers", name="Actual next day",
+            line=dict(color="#1A1A1A", width=3), marker=dict(size=7),
+        ))
+        fig_demo.add_trace(go.Scatter(
+            x=series.index, y=series["predicted"], mode="lines+markers", name="Predicted",
+            line=dict(color="#FF7043", width=2, dash="dot"), marker=dict(size=7),
+        ))
+        fig_demo.update_layout(
+            height=360,
+            margin=dict(l=56, r=28, t=40, b=48),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="DM Sans, sans-serif", color="#1A1A1A", size=13),
+            legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)"),
+            xaxis=dict(showgrid=False, tickformat="%d %b", title=None,
+             automargin=True, tickfont=dict(size=12, color="#6B6459")),
+            yaxis=dict(gridcolor="rgba(26,26,26,0.06)", rangemode="tozero", title=None,
+              automargin=True, tickfont=dict(size=12, color="#6B6459")),
+        )
+        st.plotly_chart(fig_demo, use_container_width=True, theme=None,
+                        config={"displayModeBar": False})
+        st.caption(
+            "Chart dates are the day the forecast was made. "
+            "Demo data is historical. This is not a live forecast."
+        )
 # ===========================================================================
 # LIVE FORECAST TAB
 # ===========================================================================
