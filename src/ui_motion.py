@@ -111,5 +111,6 @@ MOTION_CSS = """
         transform: none !important;
     }
 }
+[data-testid="stPlotlyChart"] { overflow: hidden !important; padding: 8px 12px 4px 4px; }
 </style>
 """
