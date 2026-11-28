@@ -20,7 +20,7 @@ import joblib
 
 from src.data_fetch import fetch_daily_pollutants, fetch_daily_weather, DataFetchError
 from src.data_fetch_openaq import fetch_daily_pollutants_openaq
-from src.aqi_calc import calculate_aqi
+from src.aqi_calc import calculate_aqi, sub_index
 from src.advice import get_category
 from src.features import build_features_v3, FEATURE_COLUMNS_V3
 
@@ -195,6 +195,16 @@ def predict_tomorrow(live_inputs: tuple = None) -> dict:
     today_aqi     = int(round(today_aqi_raw))
     dominant      = poll_df.loc[today_ts, "dominant_pollutant"] or "Unknown"
 
+        # Today's raw pollutant values and their CPCB sub-indices (for the breakdown panel)
+    today_pollutants = {
+        p: round(float(poll_df.loc[today_ts, p]), 1) for p in ["PM2.5", "PM10", "NO2"]
+    }
+    today_sub_indices = {}
+    for p, v in today_pollutants.items():
+        s = sub_index(p, v)
+        if s is not None:
+            today_sub_indices[p] = int(round(s))
+
     predicted_delta = float(model.predict(today_row)[0])
     # Clipping formula: same as used in training evaluation and train_final.py
     predicted_aqi   = int(np.clip(round(today_aqi_raw + predicted_delta), 0, 500))
@@ -242,6 +252,8 @@ def predict_tomorrow(live_inputs: tuple = None) -> dict:
         "hours_elapsed_today": meta["hours_elapsed_today"],
         "source":              source,
         "today_station_count": today_station_count,
+                "today_pollutants":    today_pollutants,
+        "today_sub_indices":   today_sub_indices,
     }
 
 

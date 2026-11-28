@@ -12,6 +12,30 @@ import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
 
+
+def render_pollutant_breakdown(result: dict) -> None:
+    """Show today's PM2.5, PM10 and NO2 values and which one drives the AQI."""
+    pollutants = result.get("today_pollutants") or {}
+    subs = result.get("today_sub_indices") or {}
+    if not pollutants:
+        return
+
+    st.markdown("**What is driving today's AQI**")
+    cols = st.columns(len(pollutants))
+    for col, (name, value) in zip(cols, pollutants.items()):
+        is_driver = name == result.get("dominant_pollutant")
+        with col:
+            label = f"{name} (drives AQI)" if is_driver else name
+            st.metric(label, f"{value} µg/m³")
+            if name in subs:
+                st.caption(f"Sub-index: {subs[name]}")
+    st.caption(
+        "The pollutant with the highest sub-index sets the overall AQI. "
+        "PM2.5 and PM10 are fine and coarse dust particles. NO2 comes mainly from vehicles."
+    )
+
+
+
 from src.predict import fetch_live_inputs, predict_tomorrow
 from src.data_fetch import DataFetchError
 from src.advice import CATEGORY_COLORS, PRECAUTIONS, get_advice, get_category
@@ -182,6 +206,8 @@ with tab_live:
             value=dominant,
             help="The pollutant with the highest sub-index today.",
         )
+        # -- Pollutant breakdown -------------------------------------------------
+    render_pollutant_breakdown(data)
 
     # -- Model accuracy note -------------------------------------------------
     st.caption(
