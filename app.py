@@ -106,6 +106,7 @@ from src.ui_styles import (
     render_metric_card,
     render_section_header,
 )
+from src.ui_motion import MOTION_CSS
 
 # ---------------------------------------------------------------------------
 # Constant: typical model error from test data.
@@ -123,6 +124,7 @@ st.set_page_config(
     layout="centered",
 )
 inject_styles()
+st.markdown(MOTION_CSS, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
 # Cache helpers
@@ -403,67 +405,103 @@ with tab_live:
             history_categories.append("")
     history_categories.append(today_category)   # today
 
+    # Coloured AQI category bands behind the line
+    valid_vals = [v for v in chart_aqi + [predicted_aqi] if v is not None]
+    y_top = min(500, max(valid_vals) + 45) if valid_vals else 300
+    y_top = max(y_top, 110)
+    _aqi_bands = [
+        (0, 50, "Good"),
+        (50, 100, "Satisfactory"),
+        (100, 200, "Moderate"),
+        (200, 300, "Poor"),
+        (300, 400, "Very Poor"),
+        (400, 500, "Severe"),
+    ]
+    for y0, y1, band_cat in _aqi_bands:
+        if y0 < y_top:
+            fig.add_hrect(
+                y0=y0,
+                y1=min(y1, y_top),
+                fillcolor=CATEGORY_COLORS.get(band_cat, "#ECE3D3"),
+                opacity=0.12,
+                layer="below",
+                line_width=0,
+            )
+
+    history_marker_colors = [CATEGORY_COLORS.get(cat, "#1A1A1A") for cat in history_categories]
+
     fig.add_trace(go.Scatter(
         x=chart_dates,
         y=chart_aqi,
         mode="lines+markers",
         name="Observed AQI",
-        line=dict(color="#1A1A1A", width=2),
-        marker=dict(size=6),
+        line=dict(color="#1A1A1A", width=3, shape="spline"),
+        fill="tozeroy",
+        fillcolor="rgba(26, 26, 26, 0.06)",
+        marker=dict(
+            size=8,
+            color=history_marker_colors,
+            line=dict(color="#1A1A1A", width=1.5),
+        ),
         customdata=history_categories,
         hovertemplate="%{x|%d %b}<br>AQI: %{y}<br>%{customdata}<extra></extra>",
     ))
 
-    # Dashed segment from today → tomorrow's prediction
+    # Dotted segment from today → tomorrow's prediction
+    tmrw_color = CATEGORY_COLORS.get(predicted_category, "#1A1A1A")
+    today_color = CATEGORY_COLORS.get(today_category, "#1A1A1A")
     fig.add_trace(go.Scatter(
         x=[today_ts, tomorrow_ts],
         y=[today_aqi, predicted_aqi],
         mode="lines+markers",
         name="Predicted (tomorrow)",
-        line=dict(color="#FF7043", width=2, dash="dash"),
-        marker=dict(size=8, symbol="diamond"),
+        line=dict(color="#1A1A1A", width=2.5, dash="dot"),
+        marker=dict(
+            size=[8, 13],
+            symbol=["circle", "diamond"],
+            color=[today_color, tmrw_color],
+            line=dict(color="#1A1A1A", width=1.5),
+        ),
         customdata=[today_category, predicted_category],
         hovertemplate="%{x|%d %b}<br>AQI: %{y}<br>%{customdata}<extra></extra>",
     ))
 
-    # Shared font settings for axis labels, ticks and legend
-    _font = dict(color="#1A1A1A", family="DM Sans, sans-serif", size=13)
+    # Shared font settings for ticks and legend
+    _tick_font = dict(color="#6B6459", family="DM Sans, sans-serif", size=12)
+    _legend_font = dict(color="#1A1A1A", family="DM Sans, sans-serif", size=12)
 
     fig.update_layout(
-        xaxis_title="Date",
-        yaxis_title="AQI (calculated)",
-        # Transparent backgrounds so the cream page colour shows through
+        height=380,
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
-        font=_font,
+        font=_legend_font,
         legend=dict(
             orientation="h",
             yanchor="bottom",
-            y=1.02,          # above the chart
+            y=1.02,
             xanchor="left",
             x=0,
-            font=_font,
+            font=_legend_font,
         ),
-        margin=dict(l=20, r=20, t=40, b=40),
+        margin=dict(l=12, r=12, t=42, b=24),
         xaxis=dict(
-            gridcolor="#E8E0D0",
-            linecolor="#1A1A1A",
-            tickformat="%d %b",   # e.g. "12 Nov"
-            tickfont=_font,
-            title_font=_font,
+            showgrid=False,
+            showline=False,
+            tickformat="%d %b",
+            tickfont=_tick_font,
         ),
         yaxis=dict(
-            gridcolor="#E8E0D0",
-            linecolor="#1A1A1A",
-            rangemode="tozero",   # y-axis starts at 0
-            tickfont=_font,
-            title_font=_font,
+            gridcolor="rgba(26, 26, 26, 0.06)",
+            showline=False,
+            range=[0, y_top],
+            tickfont=_tick_font,
         ),
-        hoverlabel=dict(font=_font),
+        hoverlabel=dict(font=_legend_font, bgcolor="#FFFFFF", bordercolor="#ECE3D3"),
     )
 
     # theme=None prevents Streamlit from overriding the colours we just set
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, use_container_width=True, theme=None, config={"displayModeBar": False})
+    st.caption("Scale: AQI (calculated) using the Indian CPCB formula from PM2.5, PM10 and NO2.")
 
     # -- Footer --------------------------------------------------------------
     st.markdown(

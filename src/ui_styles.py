@@ -356,6 +356,16 @@ p, span, div, label, caption,
     color: var(--ink) !important;
 }
 
+/* White rounded card wrapper for Plotly chart */
+[data-testid="stPlotlyChart"] {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    padding: 1rem 1rem 0.4rem 1rem;
+    margin: 0.5rem 0 0.65rem 0;
+    overflow: hidden;
+}
+
 /* Footer */
 .editorial-footer {
     margin-top: 2.25rem;
