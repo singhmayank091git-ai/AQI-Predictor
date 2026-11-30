@@ -159,6 +159,19 @@ def predict_tomorrow(live_inputs: tuple = None) -> dict:
     poll_df["AQI"]                = pd.Series(aqi_series)
     poll_df["dominant_pollutant"] = pd.Series(dominant_series)
 
+        # Fill short gaps in daily AQI, the same way the training data was cleaned
+    # (time interpolation, at most 2 days). Only gaps BETWEEN valid days are filled,
+    # so today is never filled from an earlier day.
+    poll_df["AQI"] = poll_df["AQI"].astype(float).interpolate(
+        method="time", limit=2, limit_area="inside"
+    )
+    still_missing = poll_df.index[poll_df["AQI"].isna()].tolist()
+    if still_missing:
+        raise ValueError(
+            "Not enough recent data to build the forecast. Days with no valid AQI: "
+            + ", ".join(str(d.date()) for d in still_missing)
+        )
+
     # Step 3 -- Identify today
     today_date_str = meta["today_date"]
     today_ts       = pd.Timestamp(today_date_str)
